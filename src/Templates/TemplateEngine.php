@@ -38,6 +38,9 @@ final class TemplateEngine
     public function renderCached(string $key, int $version, string $body, string $css, array $context, string $locale = 'id', string $currency = 'IDR'): string
     {
         $cacheKey = "documents:template:{$key}:v{$version}";
+        if (count($this->compiled) > 256) {
+            $this->compiled = []; // bounded in long-running workers; the cache store still has every version
+        }
         $ast = $this->compiled[$cacheKey] ??= $this->cache->store(config('documents.cache.store'))
             ->rememberForever($cacheKey, fn () => $this->sandbox->compile($body));
 

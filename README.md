@@ -239,7 +239,8 @@ Measured with `composer bench` (`tests/Performance`, 30 timed runs after one war
 | PDF, thermal-80 receipt (dompdf) | 41 ms | 66 ms | < 100 ms |
 | ESC/POS, thermal-80 receipt | 4.8 ms | 12.4 ms | < 100 ms |
 
-A first render in a fresh process with an empty font cache (view compilation, font metrics, QR) took 260-300 ms for
+On GitHub Actions (`ubuntu-latest`, PHP 8.4.29, CI `checks` cell) the same cases measured 3.1 / 0.2 / 56 / 18 / 1.8 ms
+(p50). A first render in a fresh process with an empty font cache (view compilation, font metrics, QR) took 260-300 ms for
 the A4 invoice. How it stays fast:
 
 - The built-in templates use the PDF core font Helvetica (no font file to embed). Custom TTF fonts in published views

@@ -31,8 +31,6 @@ class Documents
         'purchase-order' => PurchaseOrderData::class,
     ];
 
-    public function __construct(protected readonly TenantResolver $tenants) {}
-
     /**
      * @param  DocumentData|array<string, mixed>  $data
      * @param  array{paper?: string, locale?: string}  $options
@@ -62,7 +60,8 @@ class Documents
             throw new InvalidArgumentException("Unknown locale [{$locale}]: use id or en.");
         }
 
-        return $this->newRendered($template, $doc, $paper, $locale, $this->tenants->current());
+        // Resolved per call: the resolver is scoped (runAs state), this object may outlive a request (facade cache).
+        return $this->newRendered($template, $doc, $paper, $locale, app(TenantResolver::class)->current());
     }
 
     protected function newRendered(string $template, DocumentData $doc, Paper $paper, string $locale, ?string $tenant): RenderedDocument
