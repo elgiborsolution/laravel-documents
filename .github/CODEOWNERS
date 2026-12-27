@@ -1,0 +1,9 @@
+# Sandbox, sanitizer, PDF hardening, money and migrations: owner attention (review not required by branch protection).
+/database/migrations/ @elgibor-solution
+/src/Templates/ @elgibor-solution
+/src/Rendering/PdfRenderer.php @elgibor-solution
+/src/Rendering/EscPos.php @elgibor-solution
+/src/Http/ @elgibor-solution
+/src/Attachments/ @elgibor-solution
+/src/Data/ @elgibor-solution
+/src/Support/ @elgibor-solution

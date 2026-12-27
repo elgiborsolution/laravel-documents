@@ -1,0 +1,14 @@
+# elgibor-solution/laravel-documents
+
+> Invoice, receipt (kwitansi), quotation, delivery note (surat jalan), purchase order and 58/80 mm thermal receipt rendering for Laravel. `Documents::make($type, $data, ['paper' => 'a4|a5|thermal-58|thermal-80', 'locale' => 'id|en'])` returns a `RenderedDocument` with `html()`, `pdf()`, `stream()`, `download()`, `escpos()`, `store($model, $collection)` and `queue()` (laravel-attachments). Typed DTOs with bcmath money and verified totals (`InconsistentTotalsException`), hardened dompdf (no remote, no PHP, chroot) or Browsershot (network blocked), terbilang, IDR formatting, QRIS QR, per-tenant branding (`BrandingResolver`, optional `document_brandings` table) and sandboxed tenant-editable templates (off by default; never Blade). Namespace `ElgiborSolution\Documents`.
+
+- Permissions: `Documents.Brandings.View`, `Documents.Brandings.Edit`, `Documents.Templates.View`, `Documents.Templates.Edit`, `Documents.Templates.Preview`.
+- Fake: `Testing\DocumentsFake::fake()`.
+
+## Docs
+
+- [README](https://github.com/elgiborsolution/laravel-documents/blob/main/README.md): install, usage, DTOs, totals check, config, branding, template language, routes, security, performance, testing
+- [AGENTS.md](https://github.com/elgiborsolution/laravel-documents/blob/main/AGENTS.md): concise reference for developers and AI agents
+- [OpenAPI](https://github.com/elgiborsolution/laravel-documents/blob/main/docs/openapi.json): OpenAPI 3.1 spec of every route with request/response schemas and required permission (`x-permission`)
+- [CHANGELOG](https://github.com/elgiborsolution/laravel-documents/blob/main/CHANGELOG.md)
+- [Config](https://github.com/elgiborsolution/laravel-documents/blob/main/config/documents.php)
