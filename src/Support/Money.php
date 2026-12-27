@@ -77,6 +77,26 @@ final class Money
         return bccomp(self::n($diff), self::n($unit), $scale + 6) < 0;
     }
 
+    /** Number of decimals after trailing zeros are dropped: "10.50" -> 1, "10.019" -> 3, "7" -> 0. */
+    public static function decimals(string $value): int
+    {
+        $frac = explode('.', $value)[1] ?? '';
+
+        return strlen(rtrim($frac, '0'));
+    }
+
+    /** Whether the value is exact at $scale (no digits that rounding or truncation would hide). */
+    public static function fits(string $value, int $scale): bool
+    {
+        return self::decimals($value) <= $scale;
+    }
+
+    /** config('documents.money.scale'), or 2 outside a Laravel app. */
+    public static function scale(): int
+    {
+        return function_exists('app') && app()->bound('config') ? (int) config('documents.money.scale', 2) : 2;
+    }
+
     public static function equals(string $a, string $b, int $scale): bool
     {
         return bccomp(self::n($a), self::n($b), $scale) === 0;
@@ -88,24 +108,33 @@ final class Money
     }
 
     /**
-     * "Rp 1.500.000" / "Rp 1.500.000,50" (id) or "Rp 1,500,000.50" (en). Decimals are shown only when non-zero
-     * for IDR; other currencies always show two ("USD 1,500.00").
+     * "Rp 1.500.000" / "Rp 1.500.000,50" (id) or "Rp 1,500,000.50" (en), at documents.money.scale decimals. Decimals
+     * are shown only when non-zero for IDR; other currencies always show them ("USD 1,500.00").
      */
-    public static function format(string $value, string $currency = 'IDR', string $locale = 'id'): string
+    public static function format(string $value, string $currency = 'IDR', string $locale = 'id', ?int $scale = null): string
     {
-        $amount = self::amount($value, $currency, $locale);
+        $amount = self::amount($value, $currency, $locale, $scale);
         $symbol = $currency === 'IDR' ? 'Rp' : $currency;
 
         return str_starts_with($amount, '-') ? '-'.$symbol.' '.substr($amount, 1) : $symbol.' '.$amount;
     }
 
-    /** The number part of format(): "1.500.000", "11.495,50" (id) for money columns. */
-    public static function amount(string $value, string $currency = 'IDR', string $locale = 'id'): string
+    /**
+     * The number part of format(): "1.500.000", "11.495,50" (id) for money columns. Shown at documents.money.scale;
+     * a value with more decimals than that is rejected rather than shown as a different number.
+     */
+    public static function amount(string $value, string $currency = 'IDR', string $locale = 'id', ?int $scale = null): string
     {
         $value = self::of($value);
-        $negative = str_starts_with($value, '-');
-        [$int, $frac] = explode('.', self::round(ltrim($value, '-'), 2));
-        $showFraction = $currency !== 'IDR' || $frac !== '00';
+        $scale ??= self::scale();
+        if (! self::fits($value, $scale)) {
+            throw new InvalidArgumentException("Money value {$value} has more than {$scale} decimals.");
+        }
+        $parts = explode('.', bcadd(self::n(ltrim($value, '-')), '0', $scale));
+        $int = $parts[0];
+        $frac = $parts[1] ?? '';
+        $negative = str_starts_with($value, '-') && ! self::isZero($value);
+        $showFraction = $frac !== '' && ($currency !== 'IDR' || trim($frac, '0') !== '');
         [$thousands, $decimal] = $locale === 'id' ? ['.', ','] : [',', '.'];
 
         return ($negative ? '-' : '').self::group($int, $thousands).($showFraction ? $decimal.$frac : '');

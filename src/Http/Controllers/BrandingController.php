@@ -7,8 +7,10 @@ namespace ElgiborSolution\Documents\Http\Controllers;
 use ElgiborSolution\Documents\Contracts\AttachmentStore;
 use ElgiborSolution\Documents\Contracts\BrandingResolver;
 use ElgiborSolution\Documents\Models\DocumentBranding;
+use ElgiborSolution\Documents\Http\Controllers\Concerns\ResolvesTenant;
 use ElgiborSolution\Support\Http\ApiResponse;
 use ElgiborSolution\Support\Tenancy\TenantResolver;
+use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
@@ -21,6 +23,8 @@ use Illuminate\Validation\ValidationException;
  */
 final class BrandingController extends Controller
 {
+    use ResolvesTenant;
+
     public function __construct(
         private readonly TenantResolver $tenants,
         private readonly BrandingResolver $brandings,
@@ -60,7 +64,8 @@ final class BrandingController extends Controller
             }
         }
 
-        [$row, $created] = DB::transaction(function () use ($tenant, $data) {
+        // Two first-time writes can race to insert the tenant's row: the loser retries once as an update.
+        $write = fn () => DB::transaction(function () use ($tenant, $data) {
             $row = DocumentBranding::query()->where('tenant_id', $tenant)->lockForUpdate()->first();
             $created = $row === null;
             $row ??= new DocumentBranding;
@@ -71,6 +76,11 @@ final class BrandingController extends Controller
 
             return [$row, $created];
         });
+        try {
+            [$row, $created] = $write();
+        } catch (UniqueConstraintViolationException) {
+            [$row, $created] = $write();
+        }
         $this->brandings->forget($tenant);
 
         $status = $created ? 201 : 200;
@@ -86,10 +96,5 @@ final class BrandingController extends Controller
         $this->brandings->forget($tenant);
 
         return response()->noContent();
-    }
-
-    private function tenant(Request $request): string
-    {
-        return (string) $this->tenants->current($request);
     }
 }

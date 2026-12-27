@@ -36,8 +36,8 @@ final class Sanitizer
     }
 
     /**
-     * Save-time check of a template source. Placeholders ({{ … }}) are allowed in attribute values:
-     * their rendered values are escaped and pass clean() again at render time.
+     * Save-time check of a template source. Placeholders ({{ … }}) are allowed in attribute values other than
+     * style: their rendered values are escaped and pass clean() again at render time.
      *
      * @return list<string>
      */
@@ -76,7 +76,11 @@ final class Sanitizer
         }
         if (preg_match_all('/\bstyle\s*=\s*("([^"]*)"|\'([^\']*)\')/i', $source, $styles, PREG_SET_ORDER)) {
             foreach ($styles as $style) {
-                $css = preg_replace('/\{\{.*?\}\}/s', '', html_entity_decode(($style[2] ?? '').($style[3] ?? ''), ENT_QUOTES | ENT_HTML5, 'UTF-8')) ?? '';
+                $css = html_entity_decode(($style[2] ?? '').($style[3] ?? ''), ENT_QUOTES | ENT_HTML5, 'UTF-8');
+                if (str_contains($css, '{{')) {
+                    // A value could add declarations (";position:fixed"); use classes with {{#if}} instead.
+                    $found[] = 'Placeholders are not allowed inside style attributes.';
+                }
                 foreach ($this->cssViolations($css) as $v) {
                     $found[] = "Inline style: {$v}";
                 }
@@ -105,6 +109,9 @@ final class Sanitizer
         }
         if (preg_match('/expression\s*\(|behavior\s*:|-moz-binding|javascript:|vbscript:/', $n)) {
             $found[] = 'Scripted CSS is not allowed.';
+        }
+        if (preg_match('/image-set\s*\(|image\s*\(|element\s*\(|cross-fade\s*\(/', $n)) {
+            $found[] = 'image-set(), image() and similar resource functions are not allowed.';
         }
         if (preg_match_all('/url\s*\(\s*([\'"]?)([^)\'"]*)/', $n, $urls, PREG_SET_ORDER)) {
             foreach ($urls as $url) {

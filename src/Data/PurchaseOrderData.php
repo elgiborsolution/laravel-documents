@@ -38,7 +38,7 @@ final readonly class PurchaseOrderData extends DocumentData
     public static function rules(): array
     {
         return parent::rules() + Party::rules('supplier') + Party::rules('ship_to', false)
-            + ['delivery_date' => ['nullable', 'date']];
+            + ['delivery_date' => ['nullable', 'date', 'regex:'.\ElgiborSolution\Documents\Support\Dates::ISO]];
     }
 
     protected static function build(array $v): static

@@ -21,9 +21,10 @@ final class TemplateRepository
     public function active(?string $tenant, string $type): ?array
     {
         $key = self::cacheKey((string) $tenant, $type);
-        $row = $this->memo[$key] ??= $this->cache->store(config('documents.cache.store'))->rememberForever($key, function () use ($tenant, $type) {
+        $row = $this->memo[$key] ??= $this->cache->store(config('documents.cache.store'))->remember($key, (int) config('documents.templates.cache_ttl', 3600), function () use ($tenant, $type) {
             $t = DocumentTemplate::query()
                 ->where('tenant_id', (string) $tenant)->where('type', $type)->where('is_active', true)
+                ->orderByDesc('updated_at')->orderByDesc('id')
                 ->first(['id', 'version', 'body', 'css']);
 
             return $t === null ? false : ['id' => $t->id, 'version' => $t->version, 'body' => $t->body, 'css' => $t->css];

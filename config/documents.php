@@ -79,7 +79,24 @@ return [
         'max_render_ms' => 250,
         // Preview requests per user per minute (PDF rendering is CPU work).
         'preview_per_minute' => 30,
+        // Seconds the active template and its compiled form stay cached; template writes invalidate the active one.
+        'cache_ttl' => 3600,
+        // PDF of a tenant template: largest rendered HTML and element count accepted (422 above these) ...
+        'pdf_max_html_bytes' => 200 * 1024,
+        'pdf_max_elements' => 5000,
+        // ... and dompdf runs in a child PHP process with this wall-clock (seconds) and memory budget.
+        // Needs proc_open and a PHP CLI binary (found automatically, or set pdf_php_binary).
+        'pdf_isolation' => env('DOCUMENTS_PDF_ISOLATION', true),
+        'pdf_timeout' => 15,
+        'pdf_memory' => '256M',
+        'pdf_php_binary' => env('DOCUMENTS_PHP_BINARY'),
     ],
+
+    /*
+    | Tenancy: in multi-tenant apps a user without a tenant may not read or write the shared ('' tenant) branding
+    | and templates unless they hold the `central` permission below (403 otherwise).
+    */
+    'multi_tenant' => env('DOCUMENTS_MULTI_TENANT', false),
 
     'cache' => [
         // Cache store for branding, compiled templates and rendered PDFs (null = default store).
@@ -95,6 +112,9 @@ return [
     'queue' => [
         'connection' => env('DOCUMENTS_QUEUE_CONNECTION'),
         'queue' => env('DOCUMENTS_QUEUE', 'default'),
+        // Documents with more lines than this should be rendered with ->queue() (RenderedDocument::shouldQueue());
+        // a 500-line A4 invoice takes several seconds. null = no hint.
+        'above_lines' => 100,
     ],
 
     // Load the package migrations (document_brandings, document_templates). Publish them with documents-migrations.
@@ -112,5 +132,7 @@ return [
         'templates_view' => 'Documents.Templates.View',
         'templates_edit' => 'Documents.Templates.Edit',
         'templates_preview' => 'Documents.Templates.Preview',
+        // Multi-tenant apps: lets a user without a tenant manage the shared ('' tenant) branding and templates.
+        'central' => 'Documents.Central',
     ],
 ];

@@ -16,14 +16,19 @@ use ElgiborSolution\Documents\Exceptions\InconsistentTotalsException;
  *   tax amount   ≈ base × rate / 100 (when a rate is given; any rounding direction, less than 1 unit at scale)
  *   tax_total    = Σ tax amounts
  *   total        = subtotal − discount + shipping + tax_total (0 when tax_inclusive) + rounding
- *   balance_due  = total − paid;   receipt change = tendered − amount
+ *   balance_due  = total − paid;   receipt change = tendered − amount;   receipt amount = total (with totals)
+ *
+ * Every money value must be exact at the scale: "10.019" at scale 2 is rejected, never truncated or rounded.
  */
 final class TotalsVerifier
 {
     public static function verify(DocumentData $doc, ?int $scale = null): void
     {
         $s = $scale ?? (int) config('documents.money.scale', 2);
-        $problems = [];
+        $problems = self::excessDecimals($doc, $s);
+        if ($problems !== []) {
+            throw new InconsistentTotalsException($problems);
+        }
         $sum = '0';
 
         foreach ($doc->lines as $i => $line) {
@@ -73,6 +78,9 @@ final class TotalsVerifier
             $problems[] = 'taxes given without totals';
         }
 
+        if ($doc instanceof ReceiptData && $t !== null && ! Money::equals($doc->amount, $t->total, $s)) {
+            $problems[] = "amount {$doc->amount} != totals.total {$t->total} (a receipt with lines receives its total)";
+        }
         if ($doc instanceof ReceiptData && $doc->tendered !== null && $doc->change !== null
             && ! Money::equals($doc->change, Money::sub($doc->tendered, $doc->amount, $s), $s)) {
             $problems[] = "change {$doc->change} != tendered − amount";
@@ -81,5 +89,35 @@ final class TotalsVerifier
         if ($problems !== []) {
             throw new InconsistentTotalsException($problems);
         }
+    }
+
+    /** @return list<string> */
+    private static function excessDecimals(DocumentData $doc, int $scale): array
+    {
+        $fields = [];
+        foreach ($doc->lines as $i => $line) {
+            $n = $i + 1;
+            $fields += ["line {$n} unit_price" => $line->unit_price, "line {$n} discount" => $line->discount, "line {$n} amount" => $line->amount];
+        }
+        foreach ($doc->taxes as $i => $tax) {
+            $n = $i + 1;
+            $fields += ["tax {$n} base" => $tax->base, "tax {$n} amount" => $tax->amount];
+        }
+        if ($doc->totals !== null) {
+            foreach (['subtotal', 'discount', 'shipping', 'tax_total', 'rounding', 'total', 'paid', 'balance_due'] as $k) {
+                $fields["totals.{$k}"] = $doc->totals->{$k};
+            }
+        }
+        if ($doc instanceof ReceiptData) {
+            $fields += ['amount' => $doc->amount, 'tendered' => $doc->tendered, 'change' => $doc->change];
+        }
+        $problems = [];
+        foreach ($fields as $name => $value) {
+            if ($value !== null && ! Money::fits($value, $scale)) {
+                $problems[] = "{$name} {$value} has more than {$scale} decimals";
+            }
+        }
+
+        return $problems;
     }
 }

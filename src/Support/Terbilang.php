@@ -38,27 +38,30 @@ final class Terbilang
     public static function make(string|int $amount, bool $rupiah = false, string $locale = 'id'): string
     {
         $amount = Money::of($amount);
-        $negative = str_starts_with($amount, '-');
+        if ($rupiah) {
+            $amount = Money::round($amount, 2); // sen: 1.999 reads "dua rupiah"
+        }
         [$int, $frac] = array_pad(explode('.', ltrim($amount, '-')), 2, '');
         $int = ltrim($int, '0') ?: '0';
         if (strlen($int) > strlen(self::MAX)) {
             throw new InvalidArgumentException('Terbilang supports amounts up to 999 triliun.');
         }
         $en = $locale !== 'id';
+        $negative = str_starts_with($amount, '-') && ! Money::isZero($amount);
 
         $words = self::integer($int, $en);
         if ($rupiah) {
-            $sen = substr(str_pad($frac, 2, '0'), 0, 2);
+            $sen = (int) substr(str_pad($frac, 2, '0'), 0, 2);
             $words .= ' rupiah';
-            if ((int) $sen > 0) {
-                $words .= ' '.self::integer(ltrim($sen, '0'), $en).($en ? ' cents' : ' sen');
+            if ($sen > 0) {
+                $words .= ' '.self::integer((string) $sen, $en).($en ? ($sen === 1 ? ' cent' : ' cents') : ' sen');
             }
         } elseif (($frac = rtrim($frac, '0')) !== '') {
             $digits = $en ? self::EN_DIGITS : self::ID_DIGITS;
             $words .= ($en ? ' point ' : ' koma ').implode(' ', array_map(fn (string $d) => $digits[(int) $d], str_split($frac)));
         }
 
-        return ($negative && ($int !== '0' || $frac !== '') ? 'minus ' : '').$words;
+        return ($negative ? 'minus ' : '').$words;
     }
 
     private static function integer(string $int, bool $en): string

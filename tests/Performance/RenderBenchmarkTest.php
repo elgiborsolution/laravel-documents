@@ -42,12 +42,20 @@ final class RenderBenchmarkTest extends TestCase
             .'<table>{{#each lines as l}}<tr><td>{{ loop.index }}</td><td>{{ l.description }}</td><td>{{ l.amount | money }}</td></tr>{{/each}}</table>';
         $context = \ElgiborSolution\Documents\Data\InvoiceData::fromArray(SampleData::invoice())->toArray();
         $engine = app(TemplateEngine::class);
-        $this->bench('HTML tenant template (sandbox)', 20, fn () => $engine->renderCached('bench', 1, $body, '', $context));
+        $this->bench('HTML tenant template (sandbox)', 20, fn () => $engine->renderCached($body, '', $context));
     }
 
     public function test_a4_pdf(): void
     {
         $this->bench('PDF A4 invoice (dompdf)', 400, fn () => app(Documents::class)->make('invoice', SampleData::invoice())->pdf());
+    }
+
+    public function test_tenant_template_pdf_in_child_process(): void
+    {
+        $body = '<h1>{{ title }} {{ number }}</h1><table>{{#each lines as l}}<tr><td>{{ l.description }}</td><td>{{ l.amount | money }}</td></tr>{{/each}}</table>';
+        $html = app(TemplateEngine::class)->renderCached($body, '', \ElgiborSolution\Documents\Data\InvoiceData::fromArray(SampleData::invoice())->toArray());
+        $pdf = app(\ElgiborSolution\Documents\Rendering\PdfRenderer::class);
+        $this->bench('PDF A4 tenant template (isolated)', 400, fn () => $pdf->renderUntrusted('<html><body>'.$html.'</body></html>', \ElgiborSolution\Documents\Rendering\Paper::A4));
     }
 
     public function test_thermal_pdf(): void

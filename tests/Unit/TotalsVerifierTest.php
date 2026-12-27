@@ -74,8 +74,30 @@ final class TotalsVerifierTest extends TestCase
     public function test_scale_is_configurable(): void
     {
         config(['documents.money.scale' => 0]);
+        $this->expectExceptionMessage('has more than 0 decimals');
         TotalsVerifier::verify($this->invoice());
-        $this->addToAssertionCount(1);
+    }
+
+    public function test_money_with_more_decimals_than_the_scale_is_rejected_not_truncated(): void
+    {
+        $lines = [['description' => 'a', 'quantity' => '1', 'unit_price' => '10.005', 'amount' => '10.019']];
+        try {
+            TotalsVerifier::verify($this->invoice(['lines' => $lines, 'taxes' => [], 'totals' => ['subtotal' => '10.01', 'total' => '10.019']]));
+            $this->fail('accepted');
+        } catch (InconsistentTotalsException $e) {
+            $this->assertStringContainsString('line 1 amount 10.019 has more than 2 decimals', $e->getMessage());
+            $this->assertStringContainsString('totals.total 10.019 has more than 2 decimals', $e->getMessage());
+        }
+        // trailing zeros are not extra precision
+        $ok = ['lines' => [['description' => 'a', 'quantity' => '1', 'unit_price' => '10.5000', 'amount' => '10.50']],
+            'taxes' => [], 'totals' => ['subtotal' => '10.5', 'total' => '10.500']];
+        TotalsVerifier::verify(InvoiceData::fromArray($ok + SampleData::invoice()));
+    }
+
+    public function test_receipt_with_totals_must_receive_the_total(): void
+    {
+        $this->expectExceptionMessage('amount 1 != totals.total');
+        TotalsVerifier::verify(ReceiptData::fromArray(['amount' => '1', 'tendered' => null, 'change' => null] + SampleData::thermal()));
     }
 
     public function test_floats_are_rejected_at_the_boundary(): void

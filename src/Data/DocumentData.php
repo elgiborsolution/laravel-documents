@@ -66,7 +66,7 @@ abstract readonly class DocumentData
 
         return [
             'number' => ['required', 'string', 'max:64'],
-            'date' => ['required', 'date'],
+            'date' => ['required', 'date', 'regex:'.\ElgiborSolution\Documents\Support\Dates::ISO],
             'currency' => ['nullable', 'string', 'regex:/^[A-Z]{3}$/'],
             'reference' => ['nullable', 'string', 'max:100'],
             'notes' => ['nullable', 'string', 'max:2000'],

@@ -38,7 +38,7 @@ final class SandboxSecurityTest extends TestCase
         $html = $this->render('<p>a<?php file_put_contents("'.$marker.'", "x"); ?>b<?= 7*7 ?></p>');
 
         $this->assertFileDoesNotExist($marker);
-        $this->assertStringNotContainsString('49', $html);
+        $this->assertStringNotContainsString('49', str_replace($marker, '', $html)); // the random marker may hold "49"
         $this->assertStringNotContainsString('<?', $html);
     }
 
@@ -48,7 +48,7 @@ final class SandboxSecurityTest extends TestCase
         $html = $this->render("<p>@php file_put_contents('{$marker}', 'x') @endphp {!! 7*7 !!} @include('x')</p>");
 
         $this->assertFileDoesNotExist($marker);
-        $this->assertStringNotContainsString('49', $html);
+        $this->assertStringNotContainsString('49', str_replace($marker, '', html_entity_decode($html)));
         $this->assertStringContainsString('@php', html_entity_decode($html));
     }
 

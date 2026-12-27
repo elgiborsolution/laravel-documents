@@ -7,7 +7,7 @@ namespace ElgiborSolution\Documents\Templates;
 use Illuminate\Contracts\Cache\Factory as CacheFactory;
 
 /**
- * Renders tenant templates: compile (cached by template id + version) -> interpret -> sanitize.
+ * Renders tenant templates: compile (cached by sha256 of the body) -> interpret -> sanitize.
  */
 final class TemplateEngine
 {
@@ -31,18 +31,18 @@ final class TemplateEngine
     }
 
     /**
-     * Render a stored template; the AST is compiled once per (key, version) and cached.
+     * Render a stored template; the AST is compiled once per body (keyed by its sha256) and cached.
      *
      * @param  array<string, mixed>  $context
      */
-    public function renderCached(string $key, int $version, string $body, string $css, array $context, string $locale = 'id', string $currency = 'IDR'): string
+    public function renderCached(string $body, string $css, array $context, string $locale = 'id', string $currency = 'IDR'): string
     {
-        $cacheKey = "documents:template:{$key}:v{$version}";
+        $cacheKey = 'documents:template:'.hash('sha256', $body);
         if (count($this->compiled) > 256) {
-            $this->compiled = []; // bounded in long-running workers; the cache store still has every version
+            $this->compiled = []; // bounded in long-running workers; the cache store keeps recent bodies
         }
         $ast = $this->compiled[$cacheKey] ??= $this->cache->store(config('documents.cache.store'))
-            ->rememberForever($cacheKey, fn () => $this->sandbox->compile($body));
+            ->remember($cacheKey, (int) config('documents.templates.cache_ttl', 3600), fn () => $this->sandbox->compile($body));
 
         return $this->output($ast, $css, $context, $locale, $currency);
     }

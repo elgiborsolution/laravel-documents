@@ -70,6 +70,7 @@ $doc->pdf();                         // PDF bytes
 return $doc->download();             // or ->stream(); filename from the document number: INV-2026-12-0042.pdf
 $doc->store($invoice, 'invoices');   // laravel-attachments: private disk, signed URLs; returns the Attachment
 $pending = $doc->queue($invoice);    // render + store in a queued job; DocumentStored carries $pending->id
+$doc->shouldQueue();                 // true above queue.above_lines (100) lines: render those with ->queue()
 
 Documents::make('receipt', $receipt, ['paper' => 'thermal-80'])->escpos(); // raw ESC/POS bytes for the printer
 ```
@@ -91,9 +92,11 @@ DTOs yourself (`new InvoiceData(...)`); `make()` verifies their totals either wa
 **Totals check** (`TotalsVerifier`, at `documents.money.scale`, default 2): line amount = quantity × unit price −
 discount; subtotal = sum of line amounts; tax amount = base × rate / 100 when a rate is given (any rounding
 direction, off by less than one unit); tax total = sum of taxes; total = subtotal − discount + shipping + tax total
-(not added when `tax_inclusive`) + rounding; balance due = total − paid; change = tendered − amount. A mismatch
-throws `InconsistentTotalsException` (`ApiException`, 422, code `DOCUMENTS_INCONSISTENT_TOTALS`) listing every
-problem. Floats are rejected: pass decimal strings (or ints).
+(not added when `tax_inclusive`) + rounding; balance due = total − paid; change = tendered − amount; a receipt with
+totals receives its total (amount = total). Every money value must be exact at the scale (`10.019` at scale 2 is
+rejected, never truncated), and money is displayed at that scale. A mismatch throws `InconsistentTotalsException`
+(`ApiException`, 422, code `DOCUMENTS_INCONSISTENT_TOTALS`) listing every problem. Floats are rejected: pass decimal
+strings (or ints). Dates are ISO 8601 (`2026-12-27`, `2026-12-27T14:30:00+07:00`).
 
 Helpers you can use directly: `Terbilang::make('1500000.50', rupiah: true)` → "satu juta lima ratus ribu rupiah
 lima puluh sen" (`locale: 'en'` for English), `Money::format('1500000')` → "Rp 1.500.000", `Dates::format('2026-12-27')`
@@ -107,7 +110,7 @@ lima puluh sen" (`locale: 'en'` for English), `Money::format('1500000')` → "Rp
 |---|---|---|
 | `locale` | `id` (`DOCUMENTS_LOCALE`) | Labels, dates and terbilang: `id` or `en`. |
 | `paper.<type>` | see table above | Default paper per type: `a4`, `a5`, `thermal-58`, `thermal-80`. |
-| `money.scale` / `money.currency` | `2` / `IDR` | Scale of the totals check; default currency. |
+| `money.scale` / `money.currency` | `2` / `IDR` | Decimals of money values (checked and displayed); default currency. |
 | `pdf.driver` | `dompdf` (`DOCUMENTS_PDF_DRIVER`) | `dompdf` or `browsershot`. |
 | `pdf.font_cache` | `storage/fonts/documents` | Writable dir for dompdf font metrics and subsets. |
 | `pdf.chroot` | `[]` | Extra local dirs dompdf may read (package views and published views are always allowed). |
@@ -116,9 +119,14 @@ lima puluh sen" (`locale: 'en'` for English), `Money::format('1500000')` → "Rp
 | `branding.cache_ttl` / `branding.max_logo_bytes` | `3600` / `512 KB` | Branding cache lifetime (writes invalidate it); logo size cap. |
 | `templates.enabled` | `false` (`DOCUMENTS_TENANT_TEMPLATES`) | Tenant-editable templates and their API. |
 | `templates.max_bytes`, `max_css_bytes`, `max_depth`, `max_iterations`, `max_output_bytes`, `max_render_ms`, `preview_per_minute` | `64 KB`, `16 KB`, `8`, `10000`, `2 MB`, `250`, `30` | Sandbox limits and the preview rate limit. |
+| `templates.pdf_max_html_bytes` / `pdf_max_elements` | `200 KB` / `5000` | Largest tenant-template HTML rendered as PDF (422 above). |
+| `templates.pdf_isolation`, `pdf_timeout`, `pdf_memory`, `pdf_php_binary` | `true`, `15`, `256M`, auto | Tenant-template PDFs render in a child PHP process with this time (s) and memory budget (needs `proc_open`). |
+| `templates.cache_ttl` | `3600` | Lifetime of the cached active template and compiled templates. |
+| `multi_tenant` | `false` (`DOCUMENTS_MULTI_TENANT`) | When true, a user without a tenant gets 403 on the API unless they hold `permissions.central`. |
 | `cache.store` | default store (`DOCUMENTS_CACHE_STORE`) | Store for branding, compiled templates and rendered PDFs. |
-| `cache.pdf` / `cache.pdf_ttl` | `false` / `86400` | Cache rendered PDFs by sha256(template version + data + branding version + options). |
+| `cache.pdf` / `cache.pdf_ttl` | `false` / `86400` | Cache rendered PDFs by sha256(package version + template version + data + branding version + paper + locale). Clear it after editing published views. |
 | `queue.connection` / `queue.queue` | default / `default` | Where `->queue()` jobs go. |
+| `queue.above_lines` | `100` | `shouldQueue()` is true above this many lines (a 500-line A4 invoice takes several seconds); `null` = never. |
 | `migrations` | `true` | Load the package migrations (publish with `--tag=documents-migrations` to edit them). |
 | `routes.enabled` / `prefix` / `middleware` | `true` / `api/documents` / `['api', 'auth:api']` | API routes (registered through `PackageRoutes::api()`). |
 | `permissions.*` | see below | Ability names (rename them here if your app uses others). |
@@ -130,7 +138,8 @@ default reads config; with `branding.driver = database` each tenant can have a r
 through the API. Logos are embedded as data URIs (PNG/JPEG only, sniffed from the bytes, size-capped): from the config
 path, or from a laravel-attachments id that must belong to the same tenant and be scanned clean. Bind your own
 resolver to take branding from elsewhere. The tenant always comes from laravel-support's `TenantResolver`; queued
-work uses `runAs()` (the package's own job does).
+work uses `runAs()` (the package's own job does). A user without a tenant manages the shared rows (tenant `''`); in
+multi-tenant apps set `multi_tenant` so that only users with `Documents.Central` may do that.
 
 ### Tenant-editable templates (sandboxed)
 
@@ -160,10 +169,13 @@ instead of the built-in Blade view. The language is implemented in the package a
 - Every value is HTML-escaped. The rendered HTML then goes through an allow-list sanitizer (symfony/html-sanitizer):
   layout and text elements only, no scripts, event handlers, `<style>`/`<link>`, forms or frames; images only as
   PNG/JPEG/GIF data URIs; links only `https:`, `mailto:`, `tel:`. Tenant CSS is a separate field, rejected if it holds
-  `@import`, `url()` other than data images, expressions or HTML.
+  `@import`, `url()` other than data images, `image-set()`, expressions or HTML. Placeholders are not allowed inside
+  `style` attributes (use classes and `{{#if}}`).
 - Saving or previewing a template that the sanitizer would change is rejected with a 422 that says why. Size, nesting,
   loop iterations, output size and render time are limited (`templates.*`).
-- Compiled templates are cached by template id + version; editing the body or CSS bumps the version.
+- As PDF, a tenant template's HTML is limited in size and element count, and dompdf runs in a child PHP process with a
+  wall-clock and memory budget (`templates.pdf_*`); over budget is a 422. Previews return HTML unless `format=pdf`.
+- Compiled templates are cached by the sha256 of their body.
 
 ## Routes
 
@@ -180,7 +192,7 @@ tenant's template id is a 404, and naming a tenant you do not belong to (`X-Tena
 | GET | `templates` | `Documents.Templates.View` | List (paginated, no bodies; `?type=`). |
 | POST | `templates` | `Documents.Templates.Edit` | Create (422 on grammar or sanitizer findings). |
 | GET / PUT / DELETE | `templates/{id}` | `View` / `Edit` / `Edit` | Show (with body) / update / delete. |
-| POST | `templates/{id}/preview` | `Documents.Templates.Preview` | Render with sample data or `data`: PDF, or `{html}` with `format=html`. Rate-limited. |
+| POST | `templates/{id}/preview` | `Documents.Templates.Preview` | Render with sample data or `data`: `{html}`, or PDF with `format=pdf` (budgeted). Rate-limited. |
 | POST | `templates/preview` | `Documents.Templates.Preview` | Same for an unsaved `type` + `body` + `css`. Rate-limited. |
 
 Responses: with `ELGIBOR_RESPONSE_ENVELOPE=false` (default) bodies are `{"data": …}` (lists: Laravel's paginator
@@ -197,6 +209,7 @@ JSON) and errors use Laravel's rendering. With `ELGIBOR_RESPONSE_ENVELOPE=true` 
 | `Documents.Templates.View` (`templates_view`) | List and read the tenant's templates. |
 | `Documents.Templates.Edit` (`templates_edit`) | Create, update, activate and delete the tenant's templates. |
 | `Documents.Templates.Preview` (`templates_preview`) | Render previews of templates. |
+| `Documents.Central` (`central`) | With `multi_tenant`: lets a user without a tenant manage the shared branding and templates. |
 
 ```bash
 php artisan authentication:sync-permissions Documents.Brandings.View Documents.Brandings.Edit \
@@ -218,8 +231,10 @@ download documents.
 - dompdf runs with `isRemoteEnabled=false`, `isPhpEnabled=false`, `isJavascriptEnabled=false`, allowed protocols
   `data://` and chroot-checked `file://` only, and a chroot of the package resources, the published views dir, the
   font cache and `pdf.chroot`. Logos and QR codes are data URIs, so nothing is fetched while rendering.
-- Browsershot (optional) runs with JavaScript disabled and every network request blocked (`http`, `https`, `ftp`,
-  `ws`), so only the page itself and inline data URIs load.
+- Browsershot (optional, 5.5 or later) runs with JavaScript disabled; it serves the HTML as the page itself and aborts
+  every other `file:` request, and requests with a network scheme are aborted too, so only the page and inline data
+  URIs load.
+- Tenant-template PDFs are size- and element-capped and rendered in a child process with a time and memory budget.
 - Built-in and published templates are developer Blade; document values are escaped there by Blade. Tenants never
   get Blade: only the sandboxed language above.
 - ESC/POS output reduces every value to printable ASCII, so document data cannot inject printer commands.
@@ -246,10 +261,12 @@ the A4 invoice. How it stays fast:
 - The built-in templates use the PDF core font Helvetica (no font file to embed). Custom TTF fonts in published views
   are subsetted (`isFontSubsettingEnabled`) and their metrics cached in `pdf.font_cache`.
 - Thermal receipts are laid out once on a long page, then the page is cropped to the content (no second render).
-- Branding (with the logo data URI) is cached per tenant; the active tenant template and its compiled AST are cached
-  by id + version. A warm render runs no database query (tested); a cold branding lookup is one indexed query.
-- Optional PDF cache (`cache.pdf`) keyed on template version, data, branding version and options.
-- `->queue()` moves rendering and storage off the request.
+- Branding (with the logo data URI) is cached per tenant; the active tenant template is cached per tenant and type, and
+  its compiled AST by the body's sha256. A warm render runs no database query (tested); a cold branding lookup is one
+  indexed query.
+- Optional PDF cache (`cache.pdf`) keyed on package version, template version, data, branding version, paper and locale.
+- `->queue()` moves rendering and storage off the request; use it above `queue.above_lines` lines (`shouldQueue()`).
+- A tenant-template PDF pays for starting the child process (about 50-100 ms) on top of the dompdf time.
 
 ## Testing
 
@@ -280,9 +297,10 @@ First release (1.0.0). See [UPGRADE.md](UPGRADE.md) for future major versions.
 
 | Library | Why |
 |---|---|
-| [dompdf/dompdf](https://github.com/dompdf/dompdf) 3.x | Pure-PHP PDF engine already used by report-builder; used directly (not the Laravel wrapper) to control every security option. |
+| [dompdf/dompdf](https://github.com/dompdf/dompdf) 3.1.6+ | Pure-PHP PDF engine already used by report-builder; used directly (not the Laravel wrapper) to control every security option. |
 | [chillerlan/php-qrcode](https://github.com/chillerlan/php-qrcode) 5.x | Maintained, dependency-free QR encoder with SVG and PNG output. |
-| [symfony/html-sanitizer](https://github.com/symfony/html-sanitizer) 7/8 | Maintained allow-list sanitizer for tenant template output. |
+| [symfony/html-sanitizer](https://github.com/symfony/html-sanitizer) 7.4+/8 | Maintained allow-list sanitizer for tenant template output. |
+| [symfony/process](https://github.com/symfony/process) 7.2+/8 | Runs tenant-template PDFs in a child PHP process with a timeout (already installed with Laravel). |
 
 ESC/POS is written by the package (a few documented commands); `mike42/escpos-php` was not used because it is no
 longer maintained.

@@ -126,7 +126,8 @@ final class TemplateApiTest extends ApiTestCase
     public function test_preview_as_pdf_and_html(): void
     {
         $id = $this->create();
-        $pdf = $this->as()->post("api/documents/templates/{$id}/preview")->assertOk();
+        $this->as()->postJson("api/documents/templates/{$id}/preview")->assertOk()->assertJsonStructure(['data' => ['html']]);
+        $pdf = $this->as()->post("api/documents/templates/{$id}/preview", ['format' => 'pdf'])->assertOk();
         $this->assertSame('application/pdf', $pdf->headers->get('Content-Type'));
         $this->assertSame('sandbox', $pdf->headers->get('Content-Security-Policy'));
         $this->assertStringStartsWith('%PDF-', (string) $pdf->getContent());

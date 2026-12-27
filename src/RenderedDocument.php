@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace ElgiborSolution\Documents;
 
+use Composer\InstalledVersions;
 use ElgiborSolution\Documents\Contracts\AttachmentStore;
 use ElgiborSolution\Documents\Contracts\BrandingResolver;
 use ElgiborSolution\Documents\Data\DocumentData;
@@ -43,13 +44,19 @@ class RenderedDocument
         );
     }
 
-    /** PDF bytes. With documents.cache.pdf on, cached by sha256(template version + data + branding version + options). */
+    /**
+     * PDF bytes. With documents.cache.pdf on, cached by sha256(package version + template version + data + branding
+     * version + paper + locale). Clear the cache after editing published views.
+     */
     public function pdf(): string
     {
         if ($this->pdf !== null) {
             return $this->pdf;
         }
-        $render = fn () => app(PdfRenderer::class)->render($this->html(), $this->paper, $this->landscape());
+        $pdf = app(PdfRenderer::class);
+        $render = $this->activeTemplate() === null
+            ? fn () => $pdf->render($this->html(), $this->paper, $this->landscape())
+            : fn () => $pdf->renderUntrusted($this->html(), $this->paper, $this->landscape());
         if (! config('documents.cache.pdf')) {
             return $this->pdf = $render();
         }
@@ -129,12 +136,34 @@ class RenderedDocument
         return $this->template === 'receipt' && $this->paper === Paper::A5;
     }
 
+    /**
+     * Whether this document is big enough that it should be rendered with ->queue() rather than in a request
+     * (more lines than documents.queue.above_lines; null disables the hint).
+     */
+    public function shouldQueue(): bool
+    {
+        $limit = config('documents.queue.above_lines', 100);
+
+        return $limit !== null && count($this->data->lines) > (int) $limit;
+    }
+
+    /** @return array<string, mixed>|null the tenant's active sandboxed template, when templates are enabled */
+    private function activeTemplate(): ?array
+    {
+        return config('documents.templates.enabled') ? app(TemplateRepository::class)->active($this->tenant, $this->template) : null;
+    }
+
     private function cacheKey(): string
     {
-        $active = config('documents.templates.enabled') ? app(TemplateRepository::class)->active($this->tenant, $this->template) : null;
+        $active = $this->activeTemplate();
+
+        $package = 'elgibor-solution/laravel-documents';
+        $views = InstalledVersions::isInstalled($package)
+            ? (InstalledVersions::getReference($package) ?? InstalledVersions::getPrettyVersion($package) ?? '')
+            : '';
 
         return hash('sha256', implode('|', [
-            $this->template, $active ? $active['id'].':'.$active['version'] : 'blade', $this->paper->value, $this->locale,
+            'v2', $views, $this->template, $active ? $active['id'].':'.$active['version'] : 'blade', $this->paper->value, $this->locale,
             $this->branding()->resolve($this->tenant)->version, (string) $this->tenant,
             json_encode($this->data->toArray(), JSON_THROW_ON_ERROR),
         ]));

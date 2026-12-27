@@ -9,6 +9,7 @@ use ElgiborSolution\Documents\Contracts\BrandingResolver;
 use ElgiborSolution\Documents\Data\DocumentData;
 use ElgiborSolution\Documents\Documents;
 use ElgiborSolution\Documents\Exceptions\DocumentsException;
+use ElgiborSolution\Documents\Exceptions\TemplateException;
 use ElgiborSolution\Documents\Models\DocumentTemplate;
 use ElgiborSolution\Documents\Rendering\HtmlRenderer;
 use ElgiborSolution\Documents\Rendering\Paper;
@@ -18,8 +19,10 @@ use ElgiborSolution\Documents\Support\TotalsVerifier;
 use ElgiborSolution\Documents\Templates\Sandbox;
 use ElgiborSolution\Documents\Templates\Sanitizer;
 use ElgiborSolution\Documents\Templates\TemplateRepository;
+use ElgiborSolution\Documents\Http\Controllers\Concerns\ResolvesTenant;
 use ElgiborSolution\Support\Http\ApiResponse;
 use ElgiborSolution\Support\Tenancy\TenantResolver;
+use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
@@ -35,6 +38,8 @@ use Illuminate\Validation\ValidationException;
  */
 final class TemplateController extends Controller
 {
+    use ResolvesTenant;
+
     public function __construct(
         private readonly TenantResolver $tenants,
         private readonly TemplateRepository $repository,
@@ -60,17 +65,24 @@ final class TemplateController extends Controller
         $data = $request->validate($this->rules($tenant, null));
         $this->assertSafe($data['body'], $data['css'] ?? null, $sandbox, $sanitizer);
 
-        $template = DB::transaction(function () use ($tenant, $data) {
-            $template = new DocumentTemplate($data);
-            $template->tenant_id = $tenant;
-            $template->version = 1;
-            $template->save();
-            if ($template->is_active) {
-                $this->deactivateOthers($template);
-            }
+        try {
+            $template = DB::transaction(function () use ($tenant, $data) {
+                $template = new DocumentTemplate($data);
+                $template->tenant_id = $tenant;
+                $template->version = 1;
+                if ($template->is_active) {
+                    $this->lockType($tenant, $template->type);
+                }
+                $template->save();
+                if ($template->is_active) {
+                    $this->deactivateOthers($template);
+                }
 
-            return $template;
-        });
+                return $template;
+            });
+        } catch (UniqueConstraintViolationException) {
+            throw self::nameTaken();
+        }
         $this->repository->forget($tenant, $template->type);
 
         return ApiResponse::enabled() ? ApiResponse::created($template) : response()->json(['data' => $template], 201);
@@ -84,7 +96,7 @@ final class TemplateController extends Controller
         return ApiResponse::enabled() ? ApiResponse::success($row) : response()->json(['data' => $row]);
     }
 
-    /** Update a template; a new body or CSS bumps its version (and the compiled-template cache key). */
+    /** Update a template; a new body or CSS bumps its version. */
     public function update(Request $request, int $template, Sandbox $sandbox, Sanitizer $sanitizer): JsonResponse
     {
         $tenant = $this->tenant($request);
@@ -93,16 +105,23 @@ final class TemplateController extends Controller
         $this->assertSafe($data['body'] ?? $row->body, array_key_exists('css', $data) ? $data['css'] : $row->css, $sandbox, $sanitizer);
         $oldType = $row->type;
 
-        DB::transaction(function () use ($row, $data) {
-            $row->fill($data);
-            if ($row->isDirty(['body', 'css'])) {
-                $row->version++;
-            }
-            $row->save();
-            if ($row->is_active) {
-                $this->deactivateOthers($row);
-            }
-        });
+        try {
+            DB::transaction(function () use ($row, $data) {
+                $row->fill($data);
+                if ($row->isDirty(['body', 'css'])) {
+                    $row->version++;
+                }
+                if ($row->is_active) {
+                    $this->lockType($row->tenant_id, $row->type);
+                }
+                $row->save();
+                if ($row->is_active) {
+                    $this->deactivateOthers($row);
+                }
+            });
+        } catch (UniqueConstraintViolationException) {
+            throw self::nameTaken();
+        }
         $this->repository->forget($tenant, $oldType);
         $this->repository->forget($tenant, $row->type);
 
@@ -119,8 +138,8 @@ final class TemplateController extends Controller
         return response()->noContent();
     }
 
-    /** Preview a stored template with sample data (or `data` from the request): PDF, or JSON {html}. */
-    #[BodyParameter('format', 'pdf (default, application/pdf) or html (JSON {html}).', required: false, type: 'string', example: 'pdf')]
+    /** Preview a stored template with sample data (or `data` from the request): JSON {html} (default) or PDF. */
+    #[BodyParameter('format', 'html (default, JSON {html}) or pdf (application/pdf; size, element, time and memory limits apply).', required: false, type: 'string', example: 'html')]
     #[BodyParameter('paper', 'a4, a5, thermal-58 or thermal-80 (default per type from config).', required: false, type: 'string')]
     #[BodyParameter('locale', 'id (default) or en.', required: false, type: 'string')]
     #[BodyParameter('data', 'Document data for the template type (default: built-in sample data). Validated and totals-verified.', required: false, type: 'object')]
@@ -132,7 +151,7 @@ final class TemplateController extends Controller
     }
 
     /** Preview an unsaved template source (editor live preview). Same checks as saving. */
-    #[BodyParameter('format', 'pdf (default, application/pdf) or html (JSON {html}).', required: false, type: 'string', example: 'pdf')]
+    #[BodyParameter('format', 'html (default, JSON {html}) or pdf (application/pdf; size, element, time and memory limits apply).', required: false, type: 'string', example: 'html')]
     #[BodyParameter('paper', 'a4, a5, thermal-58 or thermal-80 (default per type from config).', required: false, type: 'string')]
     #[BodyParameter('locale', 'id (default) or en.', required: false, type: 'string')]
     #[BodyParameter('data', 'Document data for the template type (default: built-in sample data). Validated and totals-verified.', required: false, type: 'object')]
@@ -173,11 +192,17 @@ final class TemplateController extends Controller
             throw ValidationException::withMessages(['data' => $e->getMessage()]);
         }
 
-        if (($opts['format'] ?? 'pdf') === 'html') {
+        if (($opts['format'] ?? 'html') === 'html') {
             return ApiResponse::enabled() ? ApiResponse::success(['html' => $out]) : response()->json(['data' => ['html' => $out]]);
         }
 
-        return new Response($pdf->render($out, $paper, $type === 'receipt' && $paper === Paper::A5), 200, [
+        try {
+            $bytes = $pdf->renderUntrusted($out, $paper, $type === 'receipt' && $paper === Paper::A5);
+        } catch (TemplateException $e) {
+            throw ValidationException::withMessages(['body' => $e->getMessage()]);
+        }
+
+        return new Response($bytes, 200, [
             'Content-Type' => 'application/pdf',
             'Content-Disposition' => 'inline; filename="preview.pdf"',
             'Content-Security-Policy' => 'sandbox',
@@ -190,7 +215,7 @@ final class TemplateController extends Controller
     private function rules(string $tenant, ?DocumentTemplate $row): array
     {
         $req = $row === null ? 'required' : 'sometimes';
-        $type = $row === null ? $this->requestType() : $row->type;
+        $type = $row === null || request()->has('type') ? $this->requestType() : $row->type;
 
         return [
             'type' => [$req, Rule::in(TemplateRepository::TYPES)],
@@ -229,6 +254,21 @@ final class TemplateController extends Controller
         }
     }
 
+    /** A concurrent create or rename won the unique (tenant, type, name) index: 422, not 500. */
+    private static function nameTaken(): ValidationException
+    {
+        return ValidationException::withMessages(['name' => 'A template with this name already exists for this type.']);
+    }
+
+    /**
+     * Serialize activations per (tenant, type): concurrent activations wait here, so the last one wins and the
+     * others end inactive. (With no rows yet there is nothing to lock; active() then picks the newest.)
+     */
+    private function lockType(string $tenant, string $type): void
+    {
+        DocumentTemplate::query()->where('tenant_id', $tenant)->where('type', $type)->lockForUpdate()->pluck('id');
+    }
+
     private function deactivateOthers(DocumentTemplate $active): void
     {
         DocumentTemplate::query()
@@ -240,10 +280,5 @@ final class TemplateController extends Controller
     private function find(Request $request, int $id): DocumentTemplate
     {
         return DocumentTemplate::query()->where('tenant_id', $this->tenant($request))->findOrFail($id);
-    }
-
-    private function tenant(Request $request): string
-    {
-        return (string) $this->tenants->current($request);
     }
 }

@@ -17,7 +17,17 @@ final class MoneyTest extends TestCase
         $this->assertSame('-Rp 2.500', Money::format('-2500'));
         $this->assertSame('Rp 1,500,000.50', Money::format('1500000.50', 'IDR', 'en'));
         $this->assertSame('USD 1,500.00', Money::format('1500', 'USD', 'en'));
-        $this->assertSame('Rp 1', Money::format('0.995'), 'half up');
+        $this->assertSame('Rp 0', Money::format('-0.00'), 'no negative zero');
+    }
+
+    public function test_display_rejects_more_decimals_than_the_scale(): void
+    {
+        $this->assertSame('Rp 10,50', Money::format('10.500'));
+        $this->assertSame('-Rp 0,001', Money::format('-0.001', scale: 3));
+        $this->assertSame('USD 1,500.000', Money::format('1500', 'USD', 'en', 3));
+        $this->assertSame('Rp 1.500', Money::format('1500.00', scale: 0));
+        $this->expectException(\InvalidArgumentException::class);
+        Money::format('10.019');
     }
 
     public function test_amount_and_number(): void

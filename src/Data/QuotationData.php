@@ -37,7 +37,7 @@ final readonly class QuotationData extends DocumentData
     public static function rules(): array
     {
         return parent::rules() + Party::rules('customer')
-            + ['valid_until' => ['nullable', 'date', 'after_or_equal:date']];
+            + ['valid_until' => ['nullable', 'date', 'regex:'.\ElgiborSolution\Documents\Support\Dates::ISO, 'after_or_equal:date']];
     }
 
     protected static function build(array $v): static

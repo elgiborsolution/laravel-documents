@@ -34,7 +34,7 @@ final readonly class PaymentInfo
             'payment.bank_accounts.*.bank' => ['required', 'string', 'max:50'],
             'payment.bank_accounts.*.account_number' => ['required', 'string', 'max:40'],
             'payment.bank_accounts.*.account_name' => ['required', 'string', 'max:200'],
-            'payment.paid_at' => ['nullable', 'date'],
+            'payment.paid_at' => ['nullable', 'date', 'regex:'.\ElgiborSolution\Documents\Support\Dates::ISO],
             'payment.reference' => ['nullable', 'string', 'max:100'],
         ];
     }

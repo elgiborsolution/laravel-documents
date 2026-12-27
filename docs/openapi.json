@@ -829,9 +829,9 @@
                                         "type": "object"
                                     },
                                     "format": {
-                                        "description": "pdf (default, application/pdf) or html (JSON {html}).",
+                                        "description": "html (default, JSON {html}) or pdf (application/pdf; size, element, time and memory limits apply).",
                                         "examples": [
-                                            "pdf"
+                                            "html"
                                         ],
                                         "type": "string"
                                     },
@@ -1210,7 +1210,7 @@
                         "$ref": "#/components/responses/ValidationException"
                     }
                 },
-                "summary": "Update a template; a new body or CSS bumps its version (and the compiled-template cache key)",
+                "summary": "Update a template; a new body or CSS bumps its version",
                 "tags": [
                     "Template"
                 ],
@@ -1241,9 +1241,9 @@
                                         "type": "object"
                                     },
                                     "format": {
-                                        "description": "pdf (default, application/pdf) or html (JSON {html}).",
+                                        "description": "html (default, JSON {html}) or pdf (application/pdf; size, element, time and memory limits apply).",
                                         "examples": [
-                                            "pdf"
+                                            "html"
                                         ],
                                         "type": "string"
                                     },
@@ -1382,7 +1382,7 @@
                         "description": "Too many requests"
                     }
                 },
-                "summary": "Preview a stored template with sample data (or `data` from the request): PDF, or JSON {html}",
+                "summary": "Preview a stored template with sample data (or `data` from the request): JSON {html} (default) or PDF",
                 "tags": [
                     "Template"
                 ],

@@ -38,7 +38,7 @@ final readonly class InvoiceData extends DocumentData
     public static function rules(): array
     {
         return parent::rules() + Party::rules('customer') + Party::rules('ship_to', false)
-            + ['due_date' => ['nullable', 'date', 'after_or_equal:date']];
+            + ['due_date' => ['nullable', 'date', 'regex:'.\ElgiborSolution\Documents\Support\Dates::ISO, 'after_or_equal:date']];
     }
 
     protected static function build(array $v): static

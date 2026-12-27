@@ -43,10 +43,7 @@ final class HtmlRenderer
         $v = new View($doc, $brand, $paper, $locale, $template);
         $body = ($custom['id'] ?? null) === null
             ? $this->engine->renderSource((string) $custom['body'], (string) ($custom['css'] ?? ''), self::context($v), $locale, $doc->currency)
-            : $this->engine->renderCached(
-                (string) $custom['id'], (int) $custom['version'], (string) $custom['body'], (string) ($custom['css'] ?? ''),
-                self::context($v), $locale, $doc->currency,
-            );
+            : $this->engine->renderCached((string) $custom['body'], (string) ($custom['css'] ?? ''), self::context($v), $locale, $doc->currency);
 
         return $this->view('documents::tenant', ['v' => $v, 'body' => $body]);
     }

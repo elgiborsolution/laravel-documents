@@ -37,18 +37,18 @@ php artisan documents:install && php artisan migrate
 
 Routes (`documents.routes`, prefix `api/documents`, `['api', 'auth:api']` + `can:` in code; spec in
 `docs/openapi.json`): `GET|PUT|DELETE branding`; when `templates.enabled`: `GET|POST templates`,
-`GET|PUT|DELETE templates/{id}`, `POST templates/{id}/preview`, `POST templates/preview` (previews throttled).
+`GET|PUT|DELETE templates/{id}`, `POST templates/{id}/preview`, `POST templates/preview` (previews throttled; HTML unless `format=pdf`, tenant PDFs run in a budgeted child process, `bin/pdf-worker.php`).
 
 ## Config
 
 `config/documents.php`: `locale`, `paper.*`, `money.{scale,currency}`, `pdf.{driver,font_cache,chroot,browsershot}`,
-`branding.{driver,cache_ttl,max_logo_bytes,default}`, `templates.{enabled,max_*,preview_per_minute}`,
-`cache.{store,pdf,pdf_ttl}`, `queue.{connection,queue}`, `migrations`, `routes`, `permissions`.
+`branding.{driver,cache_ttl,max_logo_bytes,default}`, `templates.{enabled,max_*,preview_per_minute,cache_ttl,pdf_*}`,
+`multi_tenant`, `cache.{store,pdf,pdf_ttl}`, `queue.{connection,queue,above_lines}`, `migrations`, `routes`, `permissions`.
 
 ## Permissions
 
 `Documents.Brandings.View`, `Documents.Brandings.Edit`, `Documents.Templates.View`, `Documents.Templates.Edit`,
-`Documents.Templates.Preview` (config `documents.permissions`).
+`Documents.Templates.Preview`, `Documents.Central` (multi-tenant shared rows) (config `documents.permissions`).
 
 ## Events
 

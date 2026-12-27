@@ -59,7 +59,12 @@ final class TerbilangTest extends TestCase
         $this->assertSame('satu juta lima ratus ribu rupiah', Terbilang::make('1500000.00', rupiah: true));
         $this->assertSame('seribu rupiah lima puluh sen', Terbilang::make('1000.50', rupiah: true));
         $this->assertSame('nol rupiah satu sen', Terbilang::make('0.01', rupiah: true));
-        $this->assertSame('seribu rupiah sembilan puluh sembilan sen', Terbilang::make('1000.999', rupiah: true), 'sen truncate, never round up into the next rupiah');
+        $this->assertSame('seribu satu rupiah', Terbilang::make('1000.999', rupiah: true), 'rounded to sen first');
+        $this->assertSame('dua rupiah', Terbilang::make('1.999', rupiah: true));
+        $this->assertSame('nol rupiah', Terbilang::make('-0.001', rupiah: true), 'no "minus nol"');
+        $this->assertSame('minus satu rupiah', Terbilang::make('-1', rupiah: true));
+        $this->assertSame('one rupiah one cent', Terbilang::make('1.01', rupiah: true, locale: 'en'));
+        $this->assertSame('one rupiah two cents', Terbilang::make('1.02', rupiah: true, locale: 'en'));
         $this->assertSame('seratus rupiah', Terbilang::make(100, rupiah: true));
     }
 

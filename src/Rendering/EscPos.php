@@ -32,7 +32,7 @@ final class EscPos
         $money = fn (?string $v) => $v === null ? '' : Money::amount($v, $doc->currency, $locale);
         $this->out = self::ESC.'@';
 
-        $this->align(1)->bold(true)->size(true)->line($brand->name)->size(false)->bold(false);
+        $this->align(1)->bold(true)->size(true)->wrap($brand->name, intdiv($this->columns, 2))->size(false)->bold(false);
         foreach ([$brand->address, $brand->phone, $brand->npwp ? $t('npwp').' '.$brand->npwp : null] as $text) {
             if ($text) {
                 $this->wrap($text);
@@ -127,9 +127,10 @@ final class EscPos
         return $this;
     }
 
-    private function wrap(string $text): self
+    /** @param int|null $columns narrower for double-size text (half the columns) */
+    private function wrap(string $text, ?int $columns = null): self
     {
-        foreach (explode("\n", wordwrap(self::text($text), $this->columns, "\n", true)) as $row) {
+        foreach (explode("\n", wordwrap(self::text($text), $columns ?? $this->columns, "\n", true)) as $row) {
             $this->out .= $row."\n";
         }
 
