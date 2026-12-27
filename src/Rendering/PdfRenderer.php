@@ -113,7 +113,7 @@ final class PdfRenderer
         }
         $options = self::options();
         $autoload = dirname((string) (new \ReflectionClass(ClassLoader::class))->getFileName(), 2).'/autoload.php';
-        $process = new Process([$php, '-d', 'memory_limit='.$memory, dirname(__DIR__, 2).'/bin/pdf-worker.php', $autoload]);
+        $process = new Process([$php, '-d', 'memory_limit='.$memory, '-d', 'display_errors=stderr', dirname(__DIR__, 2).'/bin/pdf-worker.php', $autoload]);
         $process->setInput(json_encode([
             'html' => $html, 'paper' => $paper->value, 'landscape' => $landscape,
             'chroot' => $options->getChroot(), 'font_cache' => $options->getFontCache(),
@@ -127,6 +127,11 @@ final class PdfRenderer
             throw new PdfWorkerUnavailable('The PDF worker process could not run.');
         }
         $pdf = $process->getOutput();
+        // 126/127: the shell could not execute or find the binary; that is a server problem, not the template's.
+        if (in_array($process->getExitCode(), [126, 127], true)
+            || ($pdf === '' && preg_match('/not found|no such file|cannot execute|permission denied/i', $process->getErrorOutput()) === 1)) {
+            throw new PdfWorkerUnavailable('The PDF worker process could not start (check documents.templates.pdf_php_binary).');
+        }
         if (! $process->isSuccessful() || ! str_starts_with($pdf, '%PDF-')) {
             throw TemplateException::limit("PDF rendering exceeded the {$memory} memory budget or failed; simplify the template.");
         }

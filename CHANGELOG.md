@@ -20,7 +20,8 @@ All notable changes to this package are documented here. Format: [Keep a Changel
   `money`/`date`/`terbilang`/`upper`), allow-list HTML sanitizer, CSS filter, size and render limits, CRUD and
   preview API (`Documents.Templates.View` / `.Edit` / `.Preview`); tenant-template PDFs are size- and element-capped
   and rendered in a child PHP process with a time and memory budget; previews return HTML unless `format=pdf`.
-- `multi_tenant` mode: users without a tenant need `Documents.Central` for the shared branding and templates.
+- Multi-tenant mode (`multi_tenant`, detected by default): users without a tenant need `Documents.Central` for the
+  shared branding and templates.
 - `RenderedDocument::shouldQueue()` (above `queue.above_lines`, default 100 lines).
 - Helpers: `Terbilang` (Indonesian up to 999 triliun, rupiah/sen, English fallback), `Money` (IDR formatting),
   `Dates` (Indonesian dates), `Qr` (QRIS QR as SVG or PNG data URI via chillerlan/php-qrcode).

@@ -97,17 +97,56 @@ final class ReviewRegressionTest extends ApiTestCase
         $this->assertFalse($doc->shouldQueue());
     }
 
-    public function test_a_user_without_a_tenant_needs_the_central_permission_in_multi_tenant_mode(): void
+    private function noTenant(bool $central = false): GenericUser
     {
-        $noTenant = fn (array $perms) => new GenericUser(['id' => 9, 'permissions' => $perms]);
+        return new GenericUser(['id' => 9, 'permissions' => $central ? [...self::ALL, 'Documents.Central'] : self::ALL]);
+    }
 
-        $this->actingAs($noTenant(self::ALL), 'api')->putJson('api/documents/branding', ['name' => 'Shared'])->assertCreated();
-
+    public function test_multi_tenant_forced_on_needs_the_central_permission_for_shared_rows(): void
+    {
         config(['documents.multi_tenant' => true]);
-        $this->actingAs($noTenant(self::ALL), 'api')->putJson('api/documents/branding', ['name' => 'Shared'])->assertForbidden();
-        $this->actingAs($noTenant(self::ALL), 'api')->getJson('api/documents/templates')->assertForbidden();
-        $this->actingAs($noTenant([...self::ALL, 'Documents.Central']), 'api')->putJson('api/documents/branding', ['name' => 'Shared'])->assertOk();
+        $this->actingAs($this->noTenant(), 'api')->putJson('api/documents/branding', ['name' => 'Shared'])->assertForbidden();
+        $this->actingAs($this->noTenant(), 'api')->getJson('api/documents/templates')->assertForbidden();
+        $this->actingAs($this->noTenant(central: true), 'api')->putJson('api/documents/branding', ['name' => 'Shared'])->assertCreated();
         $this->as()->putJson('api/documents/branding', ['name' => 'Alpha'])->assertCreated();
+    }
+
+    public function test_multi_tenant_forced_off_lets_tenant_less_users_manage_shared_rows(): void
+    {
+        config(['documents.multi_tenant' => false]);
+        $this->as()->putJson('api/documents/branding', ['name' => 'Alpha'])->assertCreated();
+        $this->actingAs($this->noTenant(), 'api')->putJson('api/documents/branding', ['name' => 'Shared'])->assertCreated();
+    }
+
+    public function test_multi_tenant_is_detected_from_tenant_rows_by_default(): void
+    {
+        $this->assertNull(config('documents.multi_tenant'));
+        // Single-tenant so far: no row belongs to a tenant.
+        $this->actingAs($this->noTenant(), 'api')->putJson('api/documents/branding', ['name' => 'Shared'])->assertCreated();
+        $this->actingAs($this->noTenant(), 'api')->postJson('api/documents/templates', ['type' => 'invoice', 'name' => 'S', 'body' => 'x'])->assertCreated();
+
+        // The first tenant row switches the mode on at once (templates count too).
+        $this->as()->postJson('api/documents/templates', ['type' => 'invoice', 'name' => 'T', 'body' => 'x'])->assertCreated();
+        $this->actingAs($this->noTenant(), 'api')->putJson('api/documents/branding', ['name' => 'Shared 2'])->assertForbidden();
+        $this->actingAs($this->noTenant(central: true), 'api')->putJson('api/documents/branding', ['name' => 'Shared 2'])->assertOk();
+
+        // Cached: stays on even without querying again.
+        \ElgiborSolution\Documents\Models\DocumentTemplate::query()->where('tenant_id', 'tenant-a')->delete();
+        $this->actingAs($this->noTenant(), 'api')->getJson('api/documents/branding')->assertForbidden();
+    }
+
+    public function test_a_worker_that_cannot_start_is_unavailable_not_a_template_error(): void
+    {
+        config(['documents.templates.pdf_php_binary' => '/nonexistent/php']);
+        try {
+            app(PdfRenderer::class)->renderUntrusted('<p>ok</p>', Paper::A4);
+            $this->fail('no exception');
+        } catch (\ElgiborSolution\Documents\Exceptions\PdfWorkerUnavailable $e) {
+            $this->assertSame(503, $e->status());
+        }
+        $this->as()->postJson('api/documents/templates/preview', ['type' => 'invoice', 'body' => '<p>x</p>', 'format' => 'pdf'])->assertStatus(503);
+        config(['elgibor.responses.envelope' => true]);
+        $this->as()->postJson('api/documents/templates/preview', ['type' => 'invoice', 'body' => '<p>x</p>', 'format' => 'pdf'])->assertStatus(503);
     }
 
     public function test_placeholders_in_style_attributes_and_image_set_are_rejected(): void

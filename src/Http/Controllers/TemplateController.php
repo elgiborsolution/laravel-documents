@@ -9,6 +9,7 @@ use ElgiborSolution\Documents\Contracts\BrandingResolver;
 use ElgiborSolution\Documents\Data\DocumentData;
 use ElgiborSolution\Documents\Documents;
 use ElgiborSolution\Documents\Exceptions\DocumentsException;
+use ElgiborSolution\Documents\Exceptions\PdfWorkerUnavailable;
 use ElgiborSolution\Documents\Exceptions\TemplateException;
 use ElgiborSolution\Documents\Models\DocumentTemplate;
 use ElgiborSolution\Documents\Rendering\HtmlRenderer;
@@ -200,6 +201,8 @@ final class TemplateController extends Controller
             $bytes = $pdf->renderUntrusted($out, $paper, $type === 'receipt' && $paper === Paper::A5);
         } catch (TemplateException $e) {
             throw ValidationException::withMessages(['body' => $e->getMessage()]);
+        } catch (PdfWorkerUnavailable $e) {
+            abort(503, $e->getMessage()); // in both response modes, not only with the envelope
         }
 
         return new Response($bytes, 200, [

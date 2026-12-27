@@ -94,9 +94,10 @@ return [
 
     /*
     | Tenancy: in multi-tenant apps a user without a tenant may not read or write the shared ('' tenant) branding
-    | and templates unless they hold the `central` permission below (403 otherwise).
+    | and templates unless they hold the `central` permission below (403 otherwise). null = detect: multi-tenant
+    | once any branding or template row belongs to a tenant; true / false force the mode.
     */
-    'multi_tenant' => env('DOCUMENTS_MULTI_TENANT', false),
+    'multi_tenant' => env('DOCUMENTS_MULTI_TENANT'),
 
     'cache' => [
         // Cache store for branding, compiled templates and rendered PDFs (null = default store).

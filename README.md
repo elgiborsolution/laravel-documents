@@ -122,7 +122,7 @@ lima puluh sen" (`locale: 'en'` for English), `Money::format('1500000')` → "Rp
 | `templates.pdf_max_html_bytes` / `pdf_max_elements` | `200 KB` / `5000` | Largest tenant-template HTML rendered as PDF (422 above). |
 | `templates.pdf_isolation`, `pdf_timeout`, `pdf_memory`, `pdf_php_binary` | `true`, `15`, `256M`, auto | Tenant-template PDFs render in a child PHP process with this time (s) and memory budget (needs `proc_open`). |
 | `templates.cache_ttl` | `3600` | Lifetime of the cached active template and compiled templates. |
-| `multi_tenant` | `false` (`DOCUMENTS_MULTI_TENANT`) | When true, a user without a tenant gets 403 on the API unless they hold `permissions.central`. |
+| `multi_tenant` | `null` = detect (`DOCUMENTS_MULTI_TENANT`) | In multi-tenant mode a user without a tenant gets 403 on the API unless they hold `permissions.central`. `null`: multi-tenant once any branding or template row belongs to a tenant; `true` / `false` force it. |
 | `cache.store` | default store (`DOCUMENTS_CACHE_STORE`) | Store for branding, compiled templates and rendered PDFs. |
 | `cache.pdf` / `cache.pdf_ttl` | `false` / `86400` | Cache rendered PDFs by sha256(package version + template version + data + branding version + paper + locale). Clear it after editing published views. |
 | `queue.connection` / `queue.queue` | default / `default` | Where `->queue()` jobs go. |
@@ -139,7 +139,8 @@ through the API. Logos are embedded as data URIs (PNG/JPEG only, sniffed from th
 path, or from a laravel-attachments id that must belong to the same tenant and be scanned clean. Bind your own
 resolver to take branding from elsewhere. The tenant always comes from laravel-support's `TenantResolver`; queued
 work uses `runAs()` (the package's own job does). A user without a tenant manages the shared rows (tenant `''`); in
-multi-tenant apps set `multi_tenant` so that only users with `Documents.Central` may do that.
+multi-tenant apps only users with `Documents.Central` may do that. The mode is detected (`multi_tenant = null`: as soon
+as any branding or template row belongs to a tenant); set `true` or `false` to force it.
 
 ### Tenant-editable templates (sandboxed)
 
@@ -209,7 +210,7 @@ JSON) and errors use Laravel's rendering. With `ELGIBOR_RESPONSE_ENVELOPE=true` 
 | `Documents.Templates.View` (`templates_view`) | List and read the tenant's templates. |
 | `Documents.Templates.Edit` (`templates_edit`) | Create, update, activate and delete the tenant's templates. |
 | `Documents.Templates.Preview` (`templates_preview`) | Render previews of templates. |
-| `Documents.Central` (`central`) | With `multi_tenant`: lets a user without a tenant manage the shared branding and templates. |
+| `Documents.Central` (`central`) | In multi-tenant mode: lets a user without a tenant manage the shared branding and templates. |
 
 ```bash
 php artisan authentication:sync-permissions Documents.Brandings.View Documents.Brandings.Edit \
