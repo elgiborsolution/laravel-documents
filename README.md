@@ -248,13 +248,15 @@ Measured with `composer bench` (`tests/Performance`, 30 timed runs after one war
 
 | Case | p50 | p95 | Target |
 |---|---|---|---|
-| HTML, invoice (Blade) | 6.5 ms | 9.9 ms | < 20 ms |
-| HTML, tenant template (sandbox + sanitizer) | 0.5 ms | 0.6 ms | < 20 ms |
-| PDF, 1-page A4 invoice (dompdf) | 121 ms | 180 ms | < 400 ms |
-| PDF, thermal-80 receipt (dompdf) | 41 ms | 66 ms | < 100 ms |
-| ESC/POS, thermal-80 receipt | 4.8 ms | 12.4 ms | < 100 ms |
+| HTML, invoice (Blade) | 7.8 ms | 15.9 ms | < 20 ms |
+| HTML, tenant template (sandbox + sanitizer) | 0.6 ms | 1.1 ms | < 20 ms |
+| PDF, 1-page A4 invoice (dompdf) | 123 ms | 144 ms | < 400 ms |
+| PDF, 1-page A4 tenant template (dompdf in the budgeted child process) | 110 ms | 156 ms | < 400 ms |
+| PDF, thermal-80 receipt (dompdf) | 46 ms | 57 ms | < 100 ms |
+| ESC/POS, thermal-80 receipt | 3.3 ms | 4.8 ms | < 100 ms |
 
-On GitHub Actions (`ubuntu-latest`, PHP 8.4.29, CI `checks` cell) the same cases measured 3.1 / 0.2 / 56 / 18 / 1.8 ms
+The host was shared with other jobs (load average about 1.3 on 2 vCPU during the run), so these are upper bounds. On
+GitHub Actions (`ubuntu-latest`, PHP 8.4.29, CI `checks` cell) the same cases measured 2.8 / 0.2 / 52 / 62 / 17 / 1.6 ms
 (p50). A first render in a fresh process with an empty font cache (view compilation, font metrics, QR) took 260-300 ms for
 the A4 invoice. How it stays fast:
 
@@ -266,7 +268,7 @@ the A4 invoice. How it stays fast:
   indexed query.
 - Optional PDF cache (`cache.pdf`) keyed on package version, template version, data, branding version, paper and locale.
 - `->queue()` moves rendering and storage off the request; use it above `queue.above_lines` lines (`shouldQueue()`).
-- A tenant-template PDF pays for starting the child process (about 50-100 ms) on top of the dompdf time.
+- A tenant-template PDF also pays for starting the child PHP process (about 10 ms on CI) on top of the dompdf time.
 
 ## Testing
 
