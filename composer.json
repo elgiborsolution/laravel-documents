@@ -15,7 +15,7 @@
         "ext-bcmath": "*",
         "ext-dom": "*",
         "ext-mbstring": "*",
-        "chillerlan/php-qrcode": "^5.0",
+        "chillerlan/php-qrcode": "^5.0 || ^6.0",
         "dompdf/dompdf": "^3.1.6",
         "elgibor-solution/laravel-support": "^1.1",
         "illuminate/cache": "^12.0|^13.0",
